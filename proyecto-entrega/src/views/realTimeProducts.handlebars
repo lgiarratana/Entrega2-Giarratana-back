@@ -1,0 +1,168 @@
+<div class="page-header">
+  <h1>Live Panel</h1>
+  <p>La lista se actualiza en tiempo real vía WebSockets sin recargar la página.</p>
+</div>
+
+<!-- Formulario de alta de producto -->
+<div class="form-panel">
+  <h2>➕ Agregar producto</h2>
+  <div class="form-grid">
+    <div class="form-group">
+      <label for="title">Nombre</label>
+      <input type="text" id="title" placeholder="RTX 4070 Ti" />
+    </div>
+    <div class="form-group">
+      <label for="code">Código</label>
+      <input type="text" id="code" placeholder="GPU-001" />
+    </div>
+    <div class="form-group">
+      <label for="price">Precio ($)</label>
+      <input type="number" id="price" placeholder="850000" min="0" />
+    </div>
+    <div class="form-group">
+      <label for="stock">Stock</label>
+      <input type="number" id="stock" placeholder="10" min="0" />
+    </div>
+    <div class="form-group">
+      <label for="category">Categoría</label>
+      <select id="category">
+        <option value="">Seleccioná...</option>
+        <option value="GPU">GPU</option>
+        <option value="CPU">CPU</option>
+        <option value="RAM">RAM</option>
+        <option value="Storage">Storage</option>
+        <option value="PSU">PSU</option>
+        <option value="Cooling">Cooling</option>
+        <option value="Motherboard">Motherboard</option>
+        <option value="Case">Case</option>
+        <option value="Periféricos">Periféricos</option>
+      </select>
+    </div>
+    <div class="form-group full">
+      <label for="description">Descripción</label>
+      <textarea id="description" placeholder="Descripción del producto..."></textarea>
+    </div>
+  </div>
+  <button class="btn-submit" id="btn-add">Agregar producto</button>
+</div>
+
+<!-- Lista reactiva -->
+<div id="product-grid" class="product-grid">
+  {{#if isEmpty}}
+    <div class="empty-state" id="empty-msg">
+      <div class="empty-icon">📦</div>
+      <p>No hay productos cargados todavía.</p>
+    </div>
+  {{else}}
+    {{#each products}}
+      <div class="product-card" data-id="{{this.id}}">
+        <div class="card-category">{{this.category}}</div>
+        <div class="card-title">{{this.title}}</div>
+        <div class="card-desc">{{this.description}}</div>
+        <div class="card-footer">
+          <span class="card-price">${{this.price}}</span>
+          <button class="btn-delete" data-id="{{this.id}}">Eliminar</button>
+        </div>
+        <div class="card-code">COD: {{this.code}} · Stock: {{this.stock}}</div>
+      </div>
+    {{/each}}
+  {{/if}}
+</div>
+
+<!-- Socket.io client -->
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  document.getElementById('live-indicator').style.display = 'flex';
+
+  const socket = io();
+  const grid   = document.getElementById('product-grid');
+
+  // ─── Render de la lista ───────────────────────────────────────────────────
+  function renderProducts(products) {
+    if (!products.length) {
+      grid.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">📦</div>
+          <p>No hay productos cargados todavía.</p>
+        </div>`;
+      return;
+    }
+
+    grid.innerHTML = products.map(p => `
+      <div class="product-card" data-id="${p.id}">
+        <div class="card-category">${p.category}</div>
+        <div class="card-title">${p.title}</div>
+        <div class="card-desc">${p.description}</div>
+        <div class="card-footer">
+          <span class="card-price">$${p.price.toLocaleString('es-AR')}</span>
+          <button class="btn-delete" data-id="${p.id}">Eliminar</button>
+        </div>
+        <div class="card-code">COD: ${p.code} · Stock: ${p.stock}</div>
+      </div>
+    `).join('');
+
+    // Re-bind delete buttons
+    grid.querySelectorAll('.btn-delete').forEach(btn => {
+      btn.addEventListener('click', () => deleteProduct(Number(btn.dataset.id)));
+    });
+  }
+
+  // ─── Escuchar evento del servidor ─────────────────────────────────────────
+  socket.on('products-updated', (products) => {
+    renderProducts(products);
+    showToast('Lista actualizada', 'success');
+  });
+
+  // ─── Agregar producto via HTTP POST → el servidor emite el socket ─────────
+  document.getElementById('btn-add').addEventListener('click', async () => {
+    const body = {
+      title:       document.getElementById('title').value.trim(),
+      code:        document.getElementById('code').value.trim(),
+      price:       document.getElementById('price').value,
+      stock:       document.getElementById('stock').value,
+      category:    document.getElementById('category').value,
+      description: document.getElementById('description').value.trim(),
+    };
+
+    if (!body.title || !body.code || !body.price || !body.stock || !body.category) {
+      showToast('Completá todos los campos.', 'error');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+
+      // Limpiar form
+      ['title','code','price','stock','description'].forEach(id => {
+        document.getElementById(id).value = '';
+      });
+      document.getElementById('category').value = '';
+      // La actualización de la lista llega por socket (no hay que hacer nada más)
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // ─── Eliminar producto via HTTP DELETE → el servidor emite el socket ──────
+  async function deleteProduct(id) {
+    try {
+      const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+      // La lista se actualiza por socket automáticamente
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  // Bind inicial de los delete buttons renderizados por Handlebars
+  grid.querySelectorAll('.btn-delete').forEach(btn => {
+    btn.addEventListener('click', () => deleteProduct(Number(btn.dataset.id)));
+  });
+</script>

@@ -1,0 +1,28 @@
+<div class="page-header">
+  <h1>Catálogo de productos</h1>
+  <p>Vista estática — recargá la página para ver cambios.</p>
+</div>
+
+<div class="product-grid">
+  {{#if isEmpty}}
+    <div class="empty-state">
+      <div class="empty-icon">📦</div>
+      <p>No hay productos cargados todavía.</p>
+    </div>
+  {{else}}
+    {{#each products}}
+      <div class="product-card">
+        <div class="card-category">{{this.category}}</div>
+        <div class="card-title">{{this.title}}</div>
+        <div class="card-desc">{{this.description}}</div>
+        <div class="card-footer">
+          <span class="card-price">${{this.price}}</span>
+          <span class="card-stock {{#if (eq this.stock 0)}}out{{else if (lt this.stock 5)}}low{{/if}}">
+            Stock: {{this.stock}}
+          </span>
+        </div>
+        <div class="card-code">COD: {{this.code}}</div>
+      </div>
+    {{/each}}
+  {{/if}}
+</div>
